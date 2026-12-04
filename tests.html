@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>NeedContext Tests</title>
+  <script src="needcontext.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2rem;
+      background-color: #16181d;
+      color: #e6e9ef;
+      font-family: system-ui, -apple-system, sans-serif;
+      line-height: 1.5;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      max-width: 860px;
+      margin: 0 auto 1.25rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.4rem;
+    }
+
+    button {
+      background-color: #2b3140;
+      color: #e6e9ef;
+      border: 1px solid #444d63;
+      border-radius: 5px;
+      padding: 0.45rem 0.9rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background-color: #363e52;
+    }
+
+    #summary {
+      max-width: 860px;
+      margin: 0 auto 1rem;
+      padding: 0.75rem 1rem;
+      border-radius: 6px;
+      font-weight: 600;
+      background-color: #222631;
+      border: 1px solid #353c4d;
+    }
+
+    #summary.ok {
+      border-color: #2e8b57;
+      color: #7ee2a8;
+    }
+
+    #summary.fail {
+      border-color: #c94a4a;
+      color: #ff9c9c;
+    }
+
+    #results {
+      list-style: none;
+      padding: 0;
+      margin: 0 auto;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .test-row {
+      padding: 0.55rem 0.85rem;
+      border-radius: 5px;
+      background-color: #1e222b;
+      border-left: 4px solid #555;
+      font-size: 0.92rem;
+    }
+
+    .test-row.pass {
+      border-left-color: #2e8b57;
+    }
+
+    .test-row.fail {
+      border-left-color: #c94a4a;
+    }
+
+    .test-badge {
+      font-weight: 700;
+      margin-right: 0.5rem;
+    }
+
+    .pass .test-badge {
+      color: #7ee2a8;
+    }
+
+    .fail .test-badge {
+      color: #ff9c9c;
+    }
+
+    .test-error {
+      margin: 0.4rem 0 0;
+      padding: 0.5rem;
+      background-color: #14171d;
+      border-radius: 4px;
+      color: #ffb4b4;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+
+    #anchor {
+      position: fixed;
+      left: 40px;
+      top: 60px;
+      width: 250px;
+      height: 30px;
+      visibility: hidden;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="anchor">Anchor</div>
+
+  <div class="header">
+    <h1>NeedContext Test Suite</h1>
+    <button id="rerun" type="button">Re-run Tests</button>
+  </div>
+
+  <div id="summary">Running tests...</div>
+  <ul id="results"></ul>
+
+  <script>
+    let summary_el = document.querySelector(`#summary`)
+    let results_el = document.querySelector(`#results`)
+    let rerun_btn = document.querySelector(`#rerun`)
+
+    function assert(cond, msg) {
+      if (!cond) {
+        throw new Error(msg)
+      }
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms))
+    }
+
+    async function run_all() {
+      results_el.innerHTML = ``
+      summary_el.className = ``
+      summary_el.textContent = `Running tests...`
+
+      let passed = 0
+      let failed = 0
+
+      async function test(name, fn) {
+        let li = document.createElement(`li`)
+        li.className = `test-row`
+
+        try {
+          NeedContext.hide()
+          NeedContext.after_show = () => {}
+          NeedContext.after_hide = () => {}
+          await fn()
+          NeedContext.hide()
+          passed += 1
+          li.classList.add(`pass`)
+          li.innerHTML = `<span class="test-badge">PASS</span>`
+          li.append(document.createTextNode(name))
+        }
+        catch (err) {
+          NeedContext.hide()
+          failed += 1
+          li.classList.add(`fail`)
+          li.innerHTML = `<span class="test-badge">FAIL</span>`
+          li.append(document.createTextNode(name))
+          let pre = document.createElement(`pre`)
+          pre.className = `test-error`
+          pre.textContent = `${err.message}\n${err.stack || ``}`
+          li.append(pre)
+        }
+
+        results_el.append(li)
+      }
+
+      // 1. Auto-init & idempotent init()
+      await test(`auto-init on show() and idempotent init()`, () => {
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [{text: `Alpha`, action: () => {}}],
+        })
+        assert(NeedContext.initialized === true, `Should auto-init`)
+        assert(NeedContext.open === true, `Menu should be open`)
+
+        let styles_before = document.head.querySelectorAll(`style`).length
+        NeedContext.init()
+        NeedContext.init()
+        let styles_after = document.head.querySelectorAll(`style`).length
+        assert(styles_before === styles_after, `init() must not inject duplicate styles`)
+      })
+
+      // 2. Title, title_icon wrapper, and title_number excluding fake items & separators
+      await test(`title, title_icon wrapper, and title_number count`, () => {
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          title: `My Menu`,
+          title_icon: `🔥`,
+          title_number: true,
+          items: [
+            {text: `Item 1`, action: () => {}},
+            {separator: true},
+            {text: `Item 2`, action: () => {}},
+            {text: `Fake`, fake: true, action: () => {}},
+          ],
+        })
+        let icon_el = document.querySelector(`#needcontext-title .needcontext-title-icon`)
+        assert(icon_el !== null, `.needcontext-title-icon should exist inside #needcontext-title`)
+        assert(icon_el.textContent === `🔥`, `title_icon should be placed inside wrapper`)
+        let num_el = document.querySelector(`.needcontext-title-number`)
+        assert(num_el.textContent === `(2)`, `Expected (2), got ${num_el.textContent}`)
+      })
+
+      // 3. Separators, initial selection, and non-mutation of caller args/items
+      await test(`separators do not corrupt selected_index or mutate caller objects`, () => {
+        let items = [
+          {text: `First`, action: () => {}},
+          {separator: true},
+          {text: `Second`, selected: true, action: () => {}},
+          {separator: true},
+          {text: `Third`, action: () => {}},
+        ]
+        let opts = {items}
+        NeedContext.show(opts)
+        assert(NeedContext.index === 1, `Expected selected index 1, got ${NeedContext.index}`)
+        assert(items[1].selected === undefined, `Separator must not be mutated`)
+        assert(items[2].selected === true, `Caller item.selected must not be overwritten`)
+        assert(opts.x === undefined && opts.y === undefined, `Caller args must not be mutated`)
+
+        NeedContext.hide()
+        NeedContext.show(opts)
+        assert(NeedContext.container.style.left === `50%`, `Re-opening centered menu must stay centered`)
+      })
+
+      // 4. Submenu navigation, go_back(), back button order, and stale layer cleanup
+      await test(`submenu go_back preserves root options and clears stale layers`, () => {
+        let hide_called = 0
+        let sub_a = [
+          {text: `A1`, action: () => {}},
+          {text: `A2`, items: [{text: `A2-1`, action: () => {}}]},
+        ]
+        let sub_b = [
+          {text: `B1`, action: () => {}},
+          {text: `B2`, action: () => {}},
+        ]
+        let root_items = [
+          {text: `Sub A`, items: sub_a},
+          {text: `Sub B`, items: sub_b},
+        ]
+
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          title: `Root Title`,
+          title_number: true,
+          after_hide: () => { hide_called += 1 },
+          items: root_items,
+        })
+
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(NeedContext.level === 1, `Should be at level 1`)
+
+        let back_btn = document.querySelector(`#needcontext-back`)
+        assert(back_btn.children[0].textContent === NeedContext.back_icon, `Back icon should come first`)
+        assert(back_btn.children[1].textContent === NeedContext.back_text, `Back text should come second`)
+
+        NeedContext.select_action({key: `Enter`}, 1, `keyboard`)
+        assert(NeedContext.level === 2, `Should be at level 2`)
+
+        NeedContext.go_back()
+        assert(NeedContext.level === 1 && NeedContext.index === 1, `Should restore last_index 1 in Sub A`)
+
+        NeedContext.go_back()
+        assert(NeedContext.level === 0 && NeedContext.index === 0, `Should restore last_index 0 in Root`)
+        let title_el = document.querySelector(`#needcontext-title`)
+        assert(title_el !== null && title_el.textContent.includes(`Root Title`), `Root title must be restored`)
+
+        NeedContext.select_action({key: `Enter`}, 1, `keyboard`)
+        assert(NeedContext.level === 1 && NeedContext.index === 0, `Sub B must start at index 0, got ${NeedContext.index}`)
+
+        NeedContext.hide()
+        assert(hide_called === 1, `Root after_hide must fire after submenu roundtrip`)
+      })
+
+      // 5. Filtering: hyphens, colons, icon-only items, zero matches, and clear_filter()
+      await test(`filter handles hyphens, colons, icon-only items, and zero matches`, () => {
+        let triggered = false
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [
+            {text: `Sub-Menu`, items: [{text: `Child`, action: () => {}}]},
+            {text: `foo-bar:baz`, action: () => { triggered = true }},
+            {icon: `⭐`, action: () => {}},
+          ],
+        })
+
+        let get_visible = () => Array.from(NeedContext.container.querySelectorAll(`.needcontext-normal`))
+          .filter(el => !el.classList.contains(`needcontext-hidden`))
+
+        NeedContext.filter.value = `foo-b`
+        NeedContext.do_filter()
+        assert(get_visible().length === 1 && get_visible()[0].textContent.trim() === `foo-bar:baz`, `Hyphen query should match foo-bar:baz`)
+
+        NeedContext.filter.value = `foobaz`
+        NeedContext.do_filter()
+        assert(get_visible().length === 1, `Non-hyphen/non-colon query should match foo-bar:baz`)
+
+        NeedContext.filter.value = `:baz`
+        NeedContext.do_filter()
+        assert(get_visible().length === 1, `Colon query should match foo-bar:baz`)
+
+        let icon_only = NeedContext.container.querySelectorAll(`.needcontext-normal`)[2]
+        assert(icon_only.classList.contains(`needcontext-hidden`), `Icon-only item should hide when filtering`)
+
+        NeedContext.filter.value = `qqqqq`
+        NeedContext.do_filter()
+        assert(NeedContext.index === undefined, `Zero matches should clear selection`)
+        NeedContext.select_action({key: `Enter`}, undefined, `keyboard`)
+        assert(NeedContext.level === 0 && !triggered, `Enter with zero matches must not trigger hidden submenu/action`)
+
+        NeedContext.clear_filter()
+        assert(!icon_only.classList.contains(`needcontext-hidden`), `Icon-only item should reappear on clear`)
+        assert(NeedContext.filtered === false, `filtered flag should be false after clear`)
+      })
+
+      // 6. Empty submenu & stale async get_items()
+      await test(`empty submenu and stale async get_items do not corrupt state`, async () => {
+        let resolve_sub
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [
+            {text: `Empty`, items: []},
+            {text: `Async`, get_items: () => new Promise(r => { resolve_sub = r })},
+          ],
+        })
+
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(NeedContext.level === 0, `Empty submenu must not increment level`)
+        assert(NeedContext.get_layer() !== undefined, `Current layer must stay valid`)
+
+        NeedContext.select_action({key: `Enter`}, 1, `keyboard`)
+        NeedContext.hide()
+        resolve_sub([{text: `Late`, action: () => {}}])
+        await sleep(20)
+        assert(NeedContext.open === false, `Stale async get_items must not reopen closed menu`)
+      })
+
+      // 7. picker_mode with separators & direct submenu item
+      await test(`picker_mode auto-closes with separators and handles direct submenu items`, () => {
+        let picked_count = 0
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          picker_mode: true,
+          items: [
+            {text: `One`, action: () => { picked_count += 1 }},
+            {separator: true},
+            {text: `Two`, action: () => { picked_count += 1 }},
+          ],
+        })
+
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(NeedContext.open === true, `Menu should remain open after picking 1 of 2`)
+        NeedContext.select_action({key: `Enter`}, 1, `keyboard`)
+        assert(NeedContext.open === false, `Menu should auto-close after picking all normal items`)
+        assert(picked_count === 2, `Both actions should have fired`)
+
+        let ran_direct = false
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          picker_mode: true,
+          items: [{
+            text: `Sub`,
+            items: [{text: `Direct`, direct: true, action: () => { ran_direct = true }}],
+          }],
+        })
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(ran_direct === true && NeedContext.open === false, `Direct submenu item should run and close cleanly`)
+      })
+
+      // 8. middle_action_remove & last item removal & re-show reset
+      await test(`middle_action_remove updates title, handles last item, and resets on re-show`, () => {
+        let clicks = 0
+        let items = [
+          {text: `First`, action: () => { clicks += 10 }, middle_action: () => { clicks += 1 }},
+          {text: `Last`, action: () => { clicks += 10 }, middle_action: () => { clicks += 1 }},
+        ]
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          title: `Removable`,
+          title_number: true,
+          middle_action_remove: true,
+          items,
+        })
+
+        let els = NeedContext.container.querySelectorAll(`.needcontext-normal`)
+        NeedContext.select_action({button: 1, target: els[0]}, 0, `mouse`)
+        assert(clicks === 1, `First middle_action should run`)
+        assert(document.querySelector(`.needcontext-title-number`).textContent === `(1)`, `Title count should drop to (1)`)
+        assert(NeedContext.index === 1, `Selection should advance to remaining item`)
+
+        NeedContext.select_action({button: 1, target: els[1]}, 1, `mouse`)
+        assert(clicks === 2, `Second middle_action should run`)
+        assert(NeedContext.index === undefined, `Selection should clear after last item removed`)
+
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(clicks === 2, `Removed item must not execute on Enter`)
+
+        NeedContext.hide()
+        NeedContext.show({x: 50, y: 50, items})
+        assert(items[0].removed === false && items[1].removed === false, `Re-showing must reset removed flag`)
+        assert(NeedContext.count_items() === 2, `Item count must be 2 on re-show`)
+      })
+
+      // 9. Keyboard navigation: arrows wrap, Backspace goes back, Escape dismisses
+      await test(`keyboard navigation (arrows, Backspace, Escape) works properly`, () => {
+        let dismissed = false
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          after_dismiss: () => {
+            assert(NeedContext.open === false, `Menu should already be closed in after_dismiss`)
+            dismissed = true
+          },
+          items: [
+            {text: `A`, action: () => {}},
+            {text: `B`, items: [{text: `Sub`, action: () => {}}]},
+          ],
+        })
+
+        assert(NeedContext.index === 0, `Starts at 0`)
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `ArrowDown`, bubbles: true}))
+        assert(NeedContext.index === 1, `ArrowDown moves to 1`)
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `ArrowDown`, bubbles: true}))
+        assert(NeedContext.index === 0, `ArrowDown wraps to 0`)
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `ArrowUp`, bubbles: true}))
+        assert(NeedContext.index === 1, `ArrowUp wraps to 1`)
+
+        // Enter submenu then Backspace to go back
+        NeedContext.select_action({key: `Enter`}, 1, `keyboard`)
+        assert(NeedContext.level === 1, `Entered submenu`)
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `Backspace`, bubbles: true}))
+        assert(NeedContext.level === 0, `Backspace should return to level 0`)
+
+        // Escape dismisses
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `Escape`, bubbles: true}))
+        document.dispatchEvent(new KeyboardEvent(`keyup`, {key: `Escape`, bubbles: true}))
+        assert(NeedContext.open === false && dismissed === true, `Escape should dismiss menu and fire after_dismiss`)
+      })
+
+      // 10. Modifier keys + Enter and after_*_action execution order
+      await test(`Shift/Ctrl/Alt+Enter and after_*_action run in proper order`, () => {
+        let order = []
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          after_shift_action: () => { order.push(`after_shift`) },
+          items: [{
+            text: `Sub with shift`,
+            items: [{text: `Sub`, action: () => {}}],
+            shift_action: () => { order.push(`shift`) },
+          }],
+        })
+
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `Shift`, shiftKey: true, bubbles: true}))
+        document.dispatchEvent(new KeyboardEvent(`keydown`, {key: `Enter`, shiftKey: true, bubbles: true}))
+        document.dispatchEvent(new KeyboardEvent(`keyup`, {key: `Enter`, shiftKey: true, bubbles: true}))
+        assert(order.join(`,`) === `shift,after_shift`, `Expected shift,after_shift, got ${order.join(`,`)}`)
+        assert(NeedContext.open === false, `Menu should be hidden`)
+      })
+
+      // 11. direct_action and icon_action isolation
+      await test(`direct_action works on click/Enter without colliding with Shift or icon_action`, () => {
+        let direct_count = 0
+        let shift_count = 0
+        let icon_count = 0
+
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [{
+            text: `Direct`,
+            icon: `★`,
+            icon_action: () => { icon_count += 1 },
+            direct_action: () => { direct_count += 1 },
+            shift_action: () => { shift_count += 1 },
+          }],
+        })
+
+        let item_el = NeedContext.container.querySelector(`.needcontext-normal`)
+        let icon_el = item_el.querySelector(`.needcontext-icon`)
+
+        // Clicking icon runs only icon_action
+        icon_el.dispatchEvent(new MouseEvent(`mousedown`, {button: 0, bubbles: true}))
+        icon_el.dispatchEvent(new MouseEvent(`mouseup`, {button: 0, bubbles: true}))
+        icon_el.dispatchEvent(new MouseEvent(`click`, {button: 0, bubbles: true}))
+        assert(icon_count === 1 && direct_count === 0 && NeedContext.open === true, `Icon click should only trigger icon_action`)
+
+        // Shift+Click runs only shift_action
+        item_el.dispatchEvent(new MouseEvent(`mousedown`, {button: 0, shiftKey: true, bubbles: true}))
+        item_el.dispatchEvent(new MouseEvent(`mouseup`, {button: 0, shiftKey: true, bubbles: true}))
+        item_el.dispatchEvent(new MouseEvent(`click`, {button: 0, shiftKey: true, bubbles: true}))
+        assert(shift_count === 1 && direct_count === 0, `Shift+Click must not also trigger direct_action`)
+
+        // Normal click runs direct_action once
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [{text: `Direct`, direct_action: () => { direct_count += 1 }}],
+        })
+        item_el = NeedContext.container.querySelector(`.needcontext-normal`)
+        item_el.dispatchEvent(new MouseEvent(`mousedown`, {button: 0, bubbles: true}))
+        item_el.dispatchEvent(new MouseEvent(`mouseup`, {button: 0, bubbles: true}))
+        item_el.dispatchEvent(new MouseEvent(`click`, {button: 0, bubbles: true}))
+        assert(direct_count === 1 && NeedContext.open === false, `Normal click should trigger direct_action once`)
+
+        // Keyboard Enter runs direct_action
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [{text: `Direct`, direct_action: () => { direct_count += 1 }}],
+        })
+        NeedContext.select_action({key: `Enter`}, 0, `keyboard`)
+        assert(direct_count === 2 && NeedContext.open === false, `Enter should trigger direct_action`)
+      })
+
+      // 12. Drag-and-drop over child targets and safe behavior without on_drag
+      await test(`drag-and-drop handles child targets, non-draggable images, and missing on_drag`, () => {
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          items: [{
+            text: `With Img`,
+            image: `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`,
+            action: () => {},
+          }],
+        })
+        let img = NeedContext.container.querySelector(`.needcontext-image`)
+        assert(img.draggable === false, `Item image must have draggable=false`)
+        NeedContext.container.dispatchEvent(new Event(`dragstart`, {bubbles: true}))
+        NeedContext.container.dispatchEvent(new Event(`dragend`, {bubbles: true}))
+
+        let drag_res = null
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          on_drag: (start, end) => { drag_res = [start, end] },
+          items: [
+            {text: `Item 0`, action: () => {}},
+            {text: `Item 1`, action: () => {}},
+            {text: `Item 2`, action: () => {}},
+          ],
+        })
+        let items = NeedContext.container.querySelectorAll(`.needcontext-item`)
+        let text0 = items[0].querySelector(`.needcontext-text`)
+        let text2 = items[2].querySelector(`.needcontext-text`)
+        text0.dispatchEvent(new Event(`dragstart`, {bubbles: true}))
+        text2.dispatchEvent(new Event(`dragenter`, {bubbles: true}))
+        text0.dispatchEvent(new Event(`dragend`, {bubbles: true}))
+        assert(drag_res && drag_res[0] === 0 && drag_res[1] === 2, `Expected [0, 2], got ${JSON.stringify(drag_res)}`)
+      })
+
+      // 13. Debouncer call_2 spreads args and resets timer
+      await test(`debouncer call_2 spreads args and resets timer`, async () => {
+        let calls = []
+        let d = NeedContext.create_debouncer((a, b) => {
+          calls.push([a, b])
+        }, 20)
+        d.call_2(`hello`, 42)
+        d.call_2(`ignored`, 99)
+        await sleep(50)
+        assert(calls.length === 1, `Should fire once`)
+        assert(calls[0][0] === `hello` && calls[0][1] === 42, `Args must be spread`)
+
+        d.call_2(`again`, 7)
+        await sleep(50)
+        assert(calls.length === 2 && calls[1][0] === `again`, `call_2 must work again after firing`)
+      })
+
+      // 14. expand + element, compact mode, and tooltips
+      await test(`expand sets minWidth and compact mode handles iconless items and tooltips`, () => {
+        let anchor = document.querySelector(`#anchor`)
+        NeedContext.show({
+          element: anchor,
+          expand: true,
+          margin: 10,
+          items: [{text: `X`, action: () => {}}],
+        })
+        assert(NeedContext.container.style.minWidth === `250px`, `Expected minWidth 250px`)
+        assert(NeedContext.container.style.top === `70px`, `Expected top 70px (60 + margin 10)`)
+
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          compact: true,
+          items: [
+            {text: `No icon`, action: () => {}},
+            {text: `Icon 1`, icon: `A`, info: `First tip`, action: () => {}},
+            {text: `Icon 2`, icon: `B`, selected: true, action: () => {}},
+          ],
+        })
+        assert(NeedContext.index === 1, `Expected selected index 1 (Icon 2)`)
+        let first_el = NeedContext.container.querySelector(`.needcontext-normal`)
+        assert(first_el.title === `Icon 1 - First tip`, `Compact tooltip should combine text and info`)
+      })
+
+      // 15. autoclick cancels when moving mouse onto backdrop
+      await test(`autoclick cancels when cursor leaves menu onto backdrop`, async () => {
+        let clicked = false
+        NeedContext.start_autoclick(40)
+        NeedContext.show({
+          x: 50,
+          y: 50,
+          autoclick: true,
+          items: [{text: `Hover Me`, action: () => { clicked = true }}],
+        })
+        let item_el = NeedContext.container.querySelector(`.needcontext-normal`)
+        item_el.dispatchEvent(new MouseEvent(`mousemove`, {bubbles: true, clientX: 60, clientY: 60}))
+        await sleep(10)
+        NeedContext.main.dispatchEvent(new MouseEvent(`mousemove`, {bubbles: true, clientX: 1, clientY: 1}))
+        await sleep(60)
+        assert(clicked === false, `Autoclick must cancel after cursor leaves menu onto backdrop`)
+        NeedContext.start_autoclick()
+      })
+
+      // 16. autohide passes the real event object (not an array)
+      await test(`autohide triggers after_hide with real event object`, async () => {
+        let received_event = null
+        NeedContext.start_autohide(30)
+        NeedContext.show({
+          x: 100,
+          y: 100,
+          autohide: true,
+          after_hide: (e) => { received_event = e },
+          items: [{text: `Stay`, action: () => {}}],
+        })
+        // First mousemove sets initial position, second moves past threshold
+        NeedContext.main.dispatchEvent(new MouseEvent(`mousemove`, {bubbles: true, clientX: 90, clientY: 100}))
+        NeedContext.main.dispatchEvent(new MouseEvent(`mousemove`, {bubbles: true, clientX: 50, clientY: 100}))
+        await sleep(60)
+        assert(NeedContext.open === false, `Menu should have autohidden`)
+        assert(received_event instanceof MouseEvent, `after_hide should receive MouseEvent, not array`)
+        NeedContext.start_autohide()
+      })
+
+      // 17. Opening on mousedown does not immediately dismiss on mouseup
+      await test(`opening on mousedown does not immediately dismiss on mouseup`, () => {
+        let anchor = document.querySelector(`#anchor`)
+        let handler = (e) => {
+          NeedContext.show({e, items: [{text: `Stay Open`, action: () => {}}]})
+        }
+        anchor.addEventListener(`mousedown`, handler)
+        anchor.dispatchEvent(new MouseEvent(`mousedown`, {button: 0, clientX: 50, clientY: 50, bubbles: true}))
+        anchor.dispatchEvent(new MouseEvent(`mouseup`, {button: 0, clientX: 50, clientY: 50, bubbles: true}))
+        anchor.removeEventListener(`mousedown`, handler)
+        assert(NeedContext.open === true, `Menu opened on mousedown must stay open after mouseup`)
+      })
+
+      summary_el.className = failed === 0 ? `ok` : `fail`
+      summary_el.textContent = `${passed} passed, ${failed} failed (${passed + failed} total)`
+    }
+
+    rerun_btn.addEventListener(`click`, run_all)
+    run_all()
+  </script>
+</body>
+</html>

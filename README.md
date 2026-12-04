@@ -233,9 +233,10 @@ You can override the default light theme with your own stylesheet using these se
 - `.needcontext-icon`, `.needcontext-image`, `.needcontext-text` — Row content elements.
 - `.needcontext-highlight`, `.needcontext-bold`, `.needcontext-picked` — State/style modifiers.
 
-## Demo
+## Demo & Tests
 
-Open `index.html` in a browser to try out element-anchored, coordinate-positioned, and nested submenu examples.
+- Open `index.html` in a browser to try out element-anchored, coordinate-positioned, and nested submenu examples.
+- Open `tests.html` in a browser to run the automated test suite.
 
 ## License
 
